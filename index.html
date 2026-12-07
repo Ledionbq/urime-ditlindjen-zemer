@@ -172,19 +172,22 @@ function buildText() {
 function buildHeart() {
   HX = RX; HY = RY; HS = Math.min(W * .4, H * .25) / 32;
   // its own, finer glyphs so the line stays delicate
-  const fH = Math.max(3.2 * dpr, fs * .78), cH = fH * .6, rH = fH * 1.16; SIZES[3] = fH;
+  // the letters get even smaller glyphs, so each one is built from enough rows to keep its shape
+  const fH = Math.max(3.2 * dpr, fs * .78), fL = Math.max(2.4 * dpr, fH * .7); SIZES[3] = fH; SIZES[4] = fL;
+  let cH, rH;
   const [m, mx] = mk(); m.width = W; m.height = H;
-  const cells = (draw, keep) => {
+  const cells = (cls, draw, keep) => {
+    const f = SIZES[cls]; cH = f * .6; rH = f * 1.16;
     mx.clearRect(0, 0, W, H); draw();
     const img = mx.getImageData(0, 0, W, H).data, A = (x, y) => img[((y | 0) * W + (x | 0)) * 4 + 3] / 255;
     for (let y = 0; y + rH < H; y += rH) for (let x = 0; x + cH < W; x += cH) {
       const L = keep(A(x + cH / 2, y + rH / 2), [[.2, .2], [.8, .2], [.2, .8], [.8, .8]].some(([fx, fy]) => A(x + fx * cH, y + fy * rH) > .45));
-      if (L > 0) { const h = {x, y, L}; h.g = hg(h); heartT.push(h); }
+      if (L > 0) { const h = {x, y, L, cls}; h.g = hg(h); heartT.push(h); }
     }
   };
   heartT = [];
   // outline: three nested strokes, so the line has a bright core and soft edges
-  cells(() => {
+  cells(3, () => {
     mx.beginPath();
     for (let i = 0; i <= 240; i++) {
       const a = i / 240 * 2 * Math.PI, x = 16 * Math.sin(a) ** 3, y = 13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a);
@@ -195,13 +198,15 @@ function buildHeart() {
   }, a => a < .12 ? 0 : clamp(.3 + .7 * a));
   // light from the top left along the outline
   for (const h of heartT) { h.L = clamp(h.L * (1 - .28 * (h.x - HX) / (16 * HS) - .2 * (h.y - HY) / (16 * HS))); h.g = hg(h); }
-  cells(() => {
+  cells(4, () => {
     mx.font = `italic 700 ${HS * 8.2}px "Cormorant Garamond",Georgia,serif`; mx.textAlign = 'center'; mx.textBaseline = 'middle';
     // M, plus and L set one by one with air between them; the plus is drawn as two bars at least a glyph row thick
     const ty = HY - HS * 2, r = HS * 2, gap = HS * 1.4, wM = mx.measureText('M').width, wL = mx.measureText('L').width;
     const x0 = HX - (wM + wL + 2 * r + 2 * gap) / 2, px = x0 + wM + gap + r, py = ty - HS * .2;
     mx.fillStyle = mx.strokeStyle = '#000'; mx.textAlign = 'left';
-    mx.fillText('M', x0, ty); mx.fillText('L', px + r + gap, ty);
+    // the face's hairlines are thinner than a glyph row; a thin outline keeps every stroke at least a row wide
+    mx.lineWidth = rH * .85; mx.lineJoin = 'round';
+    for (const [ch_, x] of [['M', x0], ['L', px + r + gap]]) { mx.fillText(ch_, x, ty); mx.strokeText(ch_, x, ty); }
     mx.lineWidth = rH * 1.3; mx.lineCap = 'butt';
     mx.beginPath(); mx.moveTo(px - r, py); mx.lineTo(px + r, py); mx.moveTo(px, py - r); mx.lineTo(px, py + r); mx.stroke();
   }, a => a > .3 ? .9 + .1 * rnd() : 0);
@@ -264,7 +269,7 @@ function frame(t) {
   }
 
   // without motion the heart is simply there
-  if (phase === 3) for (const h of heartT) push(3, h.L, h.x, h.y, h.g);
+  if (phase === 3) for (const h of heartT) push(h.cls, h.L, h.x, h.y, h.g);
   let live = 0;
   for (let i = 0; i < petals.length; i++) {
     const p = petals[i], tau = Math.max(0, t - p.t0);
@@ -279,11 +284,11 @@ function frame(t) {
       x += (tx - x) * e + bend; y += (ty - y) * e - bend * .5;
       if (p.extra) {
         if (e >= 1) continue;
-        push(e > .6 ? 3 : p.cls, p.lum * (1 - e ** 1.3) * (1 + .5 * Math.exp(-tau * 4)), x, y, p.g); petals[live++] = p; continue;
+        push(e > .6 ? p.h.cls : p.cls, p.lum * (1 - e ** 1.3) * (1 + .5 * Math.exp(-tau * 4)), x, y, p.g); petals[live++] = p; continue;
       }
       if (e >= 1 && rnd() < .006) p.h.g = hg(p.h);
       const on = e > .6;
-      push(on ? 3 : p.cls, (p.lum + (p.h.L - p.lum) * e) * (1 + .5 * Math.exp(-tau * 4)), x, y, on ? p.h.g : p.g); petals[live++] = p;
+      push(on ? p.h.cls : p.cls, (p.lum + (p.h.L - p.lum) * e) * (1 + .5 * Math.exp(-tau * 4)), x, y, on ? p.h.g : p.g); petals[live++] = p;
     }
   }
   petals.length = live;
